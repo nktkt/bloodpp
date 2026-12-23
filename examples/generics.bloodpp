@@ -1,0 +1,41 @@
+namespace generics
+
+// Fields may also be declared at the start of the class body.
+pub class Cell<T> {
+    priv value: T
+
+    pub fn get() -> view T => this.value
+    pub mut fn set(move next: T) { this.value = move next }
+    pub move fn take() -> T => move this.value
+}
+
+pub class Pair<A, B>(first: A, second: B);
+
+extend Pair<A, B> {
+    pub move fn swap() -> Pair<B, A> {
+        Pair.new(move this.second, move this.first)
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    cell := new Cell<str>("Blood")
+    assert cell.get() == "Blood"
+    cell.set("Blood++")
+    pair := Pair.new(cell.take(), 42u64)
+    result := pair.swap()
+    std.sys.Stdio.write_out("${result.second} · ${result.first}\n")?
+}
+
+test "set and take" {
+    c := Cell.new(7u64)
+    assert c.get() == 7
+    c.set(9u64)
+    assert c.take() == 9
+}
+
+test "type arguments can change order" {
+    p := Pair.new("answer", 42u64)
+    q := p.swap()
+    assert q.first == 42
+    assert q.second == "answer"
+}

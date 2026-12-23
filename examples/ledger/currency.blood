@@ -1,0 +1,12 @@
+namespace ledger
+
+// This file is plain Blood. The driver passes it through unchanged.
+pub fn currency(cents: u64) -> str {
+    let fraction = cents % 100
+    let pad = if fraction < 10 { "0" } else { "" }
+    "USD ${cents / 100}.${pad}$fraction"
+}
+
+test "pad fractional cents" {
+    assert currency(105) == "USD 1.05"
+}

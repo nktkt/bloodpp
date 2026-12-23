@@ -1,0 +1,48 @@
+namespace settings
+
+/* A factory can enforce an invariant. A custom static new replaces
+   the automatically generated constructor. */
+@derive(Copy)
+pub class Settings(priv limit: u64) {
+    pub static fn new(requested: u64) -> Self {
+        Self { limit: std.num.clamp<u64>(requested, 1, 500) }
+    }
+
+    pub static fn load(path: str) -> Self needs { std.sys.Fs } {
+        text := std.sys.Fs.read_text(path) ?? ""
+        limit := text |> .trim() |> std.num.parse_u64 ?? 25
+        new Self(limit)
+    }
+
+    pub fn pages(count: u64) -> u64 {
+        guard count > 0 else { return 0 }
+        (count - 1) / this.limit + 1
+    }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    config := Settings.load("page-size.txt")
+    std.sys.Stdio.write_out("100 entries fill ${config.pages(100)} pages.\n")?
+}
+
+test "read a setting without touching the host disk" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/limit", " 50\n")?
+        cfg := Settings.load("/limit")
+        assert cfg.pages(100) == 2
+        assert cfg.pages(101) == 3
+        assert cfg.pages(0) == 0
+    }
+}
+
+test "missing and malformed settings use the default" {
+    provide { std.sys.MemFs } {
+        assert Settings.load("/missing").pages(100) == 4
+        std.sys.write_text("/limit", "x")?
+        assert Settings.load("/limit").pages(100) == 4
+    }
+}
+
+test "a zero page size is clamped to one" {
+    assert Settings.new(0).pages(100) == 100
+}

@@ -1,0 +1,31 @@
+namespace ledger
+
+@derive(Copy)
+pub class Account(priv cents: u64) {
+    pub fn balance() -> u64 => this.cents
+
+    pub mut fn deposit(amount: u64) {
+        this.cents += amount
+    }
+
+    pub mut fn withdraw(amount: u64) -> bool {
+        guard this.cents >= amount else { return false }
+        this.cents -= amount
+        true
+    }
+}
+
+test "a failed withdrawal leaves the account unchanged" {
+    account := Account.new(12)
+    assert !account.withdraw(13)
+    assert account.balance() == 12
+}
+
+test "a deposit followed by an equal withdrawal restores the balance" (seed: u64, mut random: std.Tape) {
+    before := random.pick(100000)
+    amount := random.pick(100000)
+    account := Account.new(before)
+    account.deposit(amount)
+    assert account.withdraw(amount)
+    assert account.balance() == before
+}

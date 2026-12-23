@@ -1,0 +1,24 @@
+namespace pipeline
+
+// Read whole-number minutes, turn them into seconds, then cap the result.
+// A placeholder puts the piped value in a different argument position.
+priv fn seconds(minutes: u64) -> u64 => minutes * 60
+priv fn clamp(low: u64, value: u64, high: u64) -> u64 => std.num.clamp(value, low, high)
+
+pub fn timeout(text: str) -> u64 {
+    value := text |> .trim() |> std::num::parse_u64() ?? 0
+    guard value > 0 else { return 30 }
+    value
+        |> clamp(1, _, 60)
+        |> seconds
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    args := std.os.args()
+    input := args.get(0) ?? "5"
+    std.sys.Stdio.write_out("${input |> timeout} seconds\n")?
+}
+
+test "whitespace and valid input" { assert timeout(" 12 ") == 720 }
+test "default" { assert timeout("oops") == 30 }
+test "clamp before multiplication" { assert timeout("18446744073709551615") == 3600 }

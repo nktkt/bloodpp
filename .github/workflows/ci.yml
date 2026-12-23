@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  toolchain:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+            checksum: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+          - os: macos-15
+            platform: macos-arm64
+            checksum: 7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            checksum: 248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc -V
+      - name: Check formatting and lints
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Install Blood 0.0.19
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SHA256: ${{ matrix.checksum }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          archive="blood-0.0.19-$PLATFORM.tar.gz"
+          curl --retry 4 -fsSL "https://github.com/anomalyco/blood/releases/download/v0.0.19/$archive" -o "$archive"
+          echo "$SHA256  $archive" | shasum -a 256 -c -
+          mkdir blood-tools
+          tar -xzf "$archive" -C blood-tools
+          echo "$RUNNER_TEMP/blood-tools" >> "$GITHUB_PATH"
+          blood-tools/blood --version
+      - name: Compiler and integration tests
+        run: cargo test --locked -- --include-ignored --test-threads=2
+      - name: Release build and smoke test
+        run: |
+          cargo build --release --locked
+          target/release/bloodpp doctor
+          target/release/bloodpp run examples/hello.bpp
+      - name: C ABI integration
+        run: |
+          target/release/bloodpp build examples/geometry --entry geometry --emit staticlib --emit-header target/geometry.h -o target/libgeometry.a
+          clang -std=c11 -I target examples/geometry/host.c target/libgeometry.a -lm -ldl -pthread -o target/host
+          target/host
+      - name: WebAssembly integration
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          if ! command -v wasm-ld >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y lld
+          fi
+          target/release/bloodpp build examples/geometry --entry geometry --target wasm32-unknown-unknown --emit cdylib -o target/geometry.wasm
+          node examples/geometry/check.mjs target/geometry.wasm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bloodpp-${{ matrix.platform }}
+          path: target/release/bloodpp
+          if-no-files-found: error

@@ -1,0 +1,11 @@
+namespace ledger
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    account := Account.new(200)
+    repeat 3 as day {
+        account.deposit(10 + day)
+    }
+    if account.withdraw(80) {
+        std.sys.Stdio.write_out("Balance: ${account.balance() |> currency}\n")?
+    }
+}

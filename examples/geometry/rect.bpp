@@ -1,0 +1,13 @@
+namespace geometry
+
+@derive(Copy)
+pub class Rect(width: u32, height: u32) {
+    pub fn area() -> u64 => this.width.to_u64() * this.height.to_u64()
+}
+
+@export("rect_area")
+pub fn rect_area(width: u32, height: u32) -> u64 => Rect.new(width, height).area()
+
+test "dimensions are widened before multiplying" {
+    assert rect_area(70000, 70000) == 4900000000
+}

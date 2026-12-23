@@ -1,0 +1,4 @@
+* text=auto
+*.bpp text eol=lf linguist-language=Blood
+*.bloodpp text eol=lf linguist-language=Blood
+*.blood text eol=lf

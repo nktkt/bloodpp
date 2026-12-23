@@ -1,0 +1,22 @@
+namespace hello
+
+@derive(Copy)
+pub class Counter(value: u64 = 0) {
+    pub mut fn tick() { this.value++ }
+    pub fn read() -> u64 => this.value
+}
+
+priv fn twice(n: u64) -> u64 => n * 2
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    counter := Counter.new()
+    repeat 3 { counter.tick() }
+    answer := counter.read() |> twice
+    std.sys.Stdio.write_out("Hello, Blood++! 3 × 2 = $answer\n")?
+}
+
+test "a pipeline uses the counter's current value" {
+    c := Counter.new(2)
+    c.tick()
+    assert (c.read() |> twice) == 6
+}

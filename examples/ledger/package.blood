@@ -1,0 +1,6 @@
+Package {
+    name: "ledger"
+    version: "0.1.0"
+    toolchain: "0.0.19"
+    entry: "ledger.main"
+}

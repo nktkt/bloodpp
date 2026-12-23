@@ -1,0 +1,13 @@
+namespace __PACKAGE__
+
+@derive(Copy)
+pub class Counter(value: u64 = 0) {
+    pub mut fn tick() { this.value++ }
+    pub fn read() -> u64 => this.value
+}
+
+test "three ticks" {
+    counter := Counter.new()
+    repeat 3 { counter.tick() }
+    assert counter.read() == 3
+}

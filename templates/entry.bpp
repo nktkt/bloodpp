@@ -1,0 +1,6 @@
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    counter := Counter.new()
+    repeat 3 { counter.tick() }
+    std.sys.Stdio.write_out("Hello, Blood++! count = ${counter.read()}\n")?
+}
