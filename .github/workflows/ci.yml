@@ -69,10 +69,14 @@ jobs:
       - name: WebAssembly integration
         if: matrix.platform == 'linux-x86_64'
         run: |
-          if ! command -v wasm-ld >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y lld
-          fi
+          # Blood's WebAssembly IR uses getelementptr nuw, supported by LLVM 19+.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19
+          export PATH="/usr/lib/llvm-19/bin:$PATH"
+          export BLOOD_CC="$(command -v clang-19)"
+          export BLOOD_WASM_LD="$(command -v wasm-ld-19)"
+          "$BLOOD_CC" --version
+          "$BLOOD_WASM_LD" --version
           target/release/bloodpp build examples/geometry --entry geometry --target wasm32-unknown-unknown --emit cdylib -o target/geometry.wasm
           node examples/geometry/check.mjs target/geometry.wasm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

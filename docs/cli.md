@@ -58,7 +58,7 @@ target/host
 
 On Linux the host link may need `-lm -ldl -pthread`. For a shared C library use `--emit cdylib` with a platform-appropriate filename. `--emit dylib` selects Blood's runtime-sharing image. `--emit ir` produces a directory of LLVM IR shards. Supply `-o` for all non-executable outputs.
 
-With `wasm-ld` and Node.js installed, run the same code as a WebAssembly module.
+With Clang 19 or later, `wasm-ld` from the same LLVM release and Node.js installed, run the same code as a WebAssembly module.
 
 ```sh
 bloodpp build examples/geometry --entry geometry --target wasm32-unknown-unknown \
@@ -67,3 +67,5 @@ node examples/geometry/check.mjs target/geometry.wasm
 ```
 
 The script checks two results, including a product greater than 32 bits. JavaScript receives Blood `u64` values as `BigInt`. Run `blood guide ffi` for host requirements and other targets.
+
+For Ubuntu 24.04 install `clang-19` and `lld-19`. If the default Clang is older, set `BLOOD_CC=/usr/bin/clang-19` and `BLOOD_WASM_LD=/usr/bin/wasm-ld-19`. Blood 0.0.19 emits [LLVM IR with the `nuw` flag](https://releases.llvm.org/19.1.0/docs/LangRef.html#getelementptr-instruction) on this target.
