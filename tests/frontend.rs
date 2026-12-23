@@ -290,6 +290,18 @@ fn arbitrary_fragments_never_panic_or_map_past_the_input() {
                 input.push(' ');
             }
         }
+        let mut index = bloodpp::navigation::Navigation::default();
+        let _ = index.add("file", &input);
+        let _ = index.definition("file", input.len() / 2);
+        let _ = bloodpp::fragment(&input);
+        let _ = bloodpp::default_numbers(&input);
+        if let Ok(formatted) = bloodpp::format_source(&input) {
+            assert_eq!(
+                bloodpp::format_source(&formatted).as_ref(),
+                Ok(&formatted),
+                "{input:?}"
+            );
+        }
         match compile(&input) {
             Ok(g) => {
                 for s in &g.segments {

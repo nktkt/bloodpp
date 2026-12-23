@@ -1,7 +1,12 @@
 //! Native command-line driver. All compiler invocations use argv directly.
 
+mod cache;
+mod fmt;
 mod lsp;
+mod pkg;
 mod project;
+mod repl;
+mod watch;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -26,17 +31,22 @@ struct Cli {
     /// Path to the official Blood compiler
     #[arg(long, global = true, env = "BLOODPP_BLOOD")]
     blood: Option<PathBuf>,
+    #[command(flatten)]
+    cache: cache::Options,
     #[command(subcommand)]
     command: Action,
 }
 
 #[derive(Subcommand)]
 enum Action {
-    /// Create a package with an example and a test
+    /// Create an application, library or workspace
     New {
         path: PathBuf,
         #[arg(long)]
         lib: bool,
+        /// Create a workspace with members under packages/
+        #[arg(long, conflicts_with_all=["lib","name"])]
+        workspace: bool,
         #[arg(long)]
         name: Option<String>,
     },
@@ -50,6 +60,11 @@ enum Action {
         /// Write a UTF-8 byte-offset source map for a single input
         #[arg(long)]
         map: Option<PathBuf>,
+    },
+    /// Clear the incremental cache for one project or standalone file
+    Clean {
+        #[arg(default_value = ".")]
+        source: PathBuf,
     },
     /// Check syntax, types, effects and ownership
     Check {
@@ -99,8 +114,16 @@ enum Action {
         #[arg(last = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
+    /// Format Blood++ sources in place or check their formatting
+    Fmt(fmt::Options),
+    /// Build and test on startup and after changes
+    Watch(watch::Options),
+    /// Manage dependencies and export Blood packages
+    Pkg(pkg::Options),
+    /// Evaluate Blood++ interactively or run a sequence of entries
+    Repl(repl::Options),
     /// Start the Blood++ language server over standard input/output
-    Lsp,
+    Lsp(lsp::Options),
     /// Print compiler versions and check the Blood installation
     Doctor,
 }
@@ -251,25 +274,29 @@ fn emit(source: &Path, output: Option<&Path>, map: Option<&Path>) -> Result<()> 
 
 struct Session {
     project: Project,
-    temp: tempfile::TempDir,
+    store: cache::Store,
     compiler: PathBuf,
 }
 
 impl Session {
-    fn open(source: &Path, compiler: PathBuf) -> Result<Self> {
-        let project = Project::read(source)?;
-        let temp = tempfile::Builder::new().prefix("bloodpp-").tempdir()?;
-        project.stage(temp.path())?;
+    fn open(source: &Path, compiler: PathBuf, options: &cache::Options) -> Result<Self> {
+        let mut store = cache::Store::open(source, &compiler, options)?;
+        let project = Project::load(source, &Default::default(), Some(&mut store))?;
+        store.prune()?;
+        let (written, removed) = project.stage(&store.path)?;
+        if options.cache_stats {
+            store.report(written, removed);
+        }
         Ok(Self {
             project,
-            temp,
+            store,
             compiler,
         })
     }
 
     fn command(&self, verb: &str) -> Command {
         let mut cmd = Command::new(&self.compiler);
-        cmd.current_dir(self.temp.path())
+        cmd.current_dir(&self.store.path)
             .env_remove("BLOOD_DB")
             .env_remove("BLOOD_STORE_BRANCH")
             .args(["--no-color", verb]);
@@ -284,9 +311,9 @@ impl Session {
             )
         })?;
         if !quiet || !output.status.success() {
-            print!("{}", self.project.remap(&output.stdout, self.temp.path()));
+            print!("{}", self.project.remap(&output.stdout, &self.store.path));
         }
-        eprint!("{}", self.project.remap(&output.stderr, self.temp.path()));
+        eprint!("{}", self.project.remap(&output.stderr, &self.store.path));
         Ok(status_code(output.status))
     }
 
@@ -335,13 +362,23 @@ impl Session {
 fn execute(cli: Cli) -> Result<u8> {
     let compiler = resolve_blood(cli.blood);
     match cli.command {
-        Action::New { path, lib, name } => project::create(&path, lib, name)?,
+        Action::New {
+            path,
+            lib,
+            name,
+            workspace,
+        } => project::create(&path, lib, name, workspace)?,
         Action::Emit {
             source,
             output,
             map,
         } => emit(&source, output.as_deref(), map.as_deref())?,
-        Action::Lsp => return lsp::run(),
+        Action::Clean { source } => cache::clean(&source, &cli.cache)?,
+        Action::Fmt(opts) => return fmt::run(opts),
+        Action::Pkg(opts) => return pkg::run(opts, &compiler),
+        Action::Watch(opts) => return watch::run(opts, &compiler, &cli.cache),
+        Action::Repl(opts) => return repl::run(opts, compiler),
+        Action::Lsp(opts) => return lsp::run(compiler, opts),
         Action::Doctor => {
             println!(
                 "bloodpp {}\nBlood executable: {}",
@@ -360,7 +397,7 @@ fn execute(cli: Cli) -> Result<u8> {
             }
         }
         Action::Check { ref source } | Action::Lint { ref source } => {
-            let session = Session::open(source, compiler)?;
+            let session = Session::open(source, compiler, &cli.cache)?;
             let verb = if matches!(cli.command, Action::Check { .. }) {
                 "check"
             } else {
@@ -375,7 +412,7 @@ fn execute(cli: Cli) -> Result<u8> {
             release,
             args,
         } => {
-            let session = Session::open(&source, compiler)?;
+            let session = Session::open(&source, compiler, &cli.cache)?;
             let mut cmd = session.command("test");
             if let Some(filter) = filter {
                 cmd.args(["-k", &filter]);
@@ -395,7 +432,7 @@ fn execute(cli: Cli) -> Result<u8> {
             target,
             emit_header,
         } => {
-            let session = Session::open(&build.source, compiler)?;
+            let session = Session::open(&build.source, compiler, &cli.cache)?;
             ensure!(
                 emit == Format::Exe || output.is_some(),
                 "use -o to name a library or IR output"
@@ -406,12 +443,14 @@ fn execute(cli: Cli) -> Result<u8> {
             return session.build(&build, &path, emit, target, emit_header, false);
         }
         Action::Run { build, args } => {
-            let session = Session::open(&build.source, compiler)?;
-            let exe = session.temp.path().join("bloodpp-program");
+            let session = Session::open(&build.source, compiler, &cli.cache)?;
+            let bin = tempfile::tempdir()?;
+            let exe = bin.path().join("bloodpp-program");
             let code = session.build(&build, &exe, Format::Exe, None, None, true)?;
             if code != 0 {
                 return Ok(code);
             }
+            drop(session);
             return Ok(status_code(
                 Command::new(exe)
                     .args(args)

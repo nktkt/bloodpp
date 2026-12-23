@@ -6,7 +6,7 @@ use bloodpp::{Generated, compile, entry_point, line_col};
 use regex::{Captures, Regex};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -52,7 +52,7 @@ impl Unit {
         json!({"version": 1, "source": self.path, "unit": "utf8-byte", "segments": spans})
     }
 
-    fn location(&self, row: usize, column: usize) -> Option<(usize, usize)> {
+    pub fn location(&self, row: usize, column: usize) -> Option<(usize, usize)> {
         let mut lines = self.generated.text.split_inclusive('\n');
         let before = lines
             .by_ref()
@@ -69,25 +69,87 @@ impl Unit {
     }
 }
 
-fn extension(path: &Path) -> &str {
+pub fn extension(path: &Path) -> &str {
     path.extension().and_then(|s| s.to_str()).unwrap_or("")
 }
 
 pub struct Project {
     pub name: String,
-    units: BTreeMap<PathBuf, Unit>,
+    pub units: BTreeMap<PathBuf, Unit>,
     assets: Vec<(PathBuf, PathBuf)>,
     manifest: Option<String>,
 }
 
+fn ignored(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "target" | "node_modules" | "__pycache__")
+}
+
+/// A single view of the input tree for build, watch, fmt and the language server.
+/// Never follow links found while traversing a directory.
+pub fn files(input: &Path) -> Result<Vec<PathBuf>> {
+    fn visit(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_name().to_str().is_none_or(ignored) {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                visit(&path, out)?;
+            } else if kind.is_file()
+                && matches!(
+                    extension(&path),
+                    "bloodpp"
+                        | "bpp"
+                        | "blood"
+                        | "lock"
+                        | "c"
+                        | "h"
+                        | "cpp"
+                        | "hpp"
+                        | "s"
+                        | "S"
+                        | "a"
+                        | "m"
+                        | "mm"
+                )
+            {
+                out.push(path);
+            }
+        }
+        Ok(())
+    }
+    if !input.is_dir() {
+        return Ok(vec![input.to_owned()]);
+    }
+    let mut out = vec![];
+    visit(input, &mut out)?;
+    out.sort();
+    Ok(out)
+}
+
 impl Project {
     pub fn read(input: &Path) -> Result<Self> {
-        ensure!(input.exists(), "{} does not exist", input.display());
-        let abs = input.canonicalize()?;
-        let name = if input.is_file() {
-            abs.file_stem()
-        } else {
+        Self::load(input, &BTreeMap::new(), None)
+    }
+
+    pub fn load(
+        input: &Path,
+        overlays: &BTreeMap<PathBuf, String>,
+        mut cache: Option<&mut crate::cache::Store>,
+    ) -> Result<Self> {
+        ensure!(
+            input.exists() || overlays.contains_key(input),
+            "{} does not exist",
+            input.display()
+        );
+        let abs = input.canonicalize().unwrap_or_else(|_| input.to_path_buf());
+        let package = input.is_dir();
+        let name = if package {
             abs.file_name()
+        } else {
+            abs.file_stem()
         }
         .and_then(|s| s.to_str())
         .unwrap_or("app")
@@ -98,70 +160,73 @@ impl Project {
             assets: Vec::new(),
             manifest: None,
         };
-        if input.is_dir() {
+        let mut paths = files(input)?;
+        if package {
             ensure!(
                 input.join("package.blood").is_file() || input.join("workspace.blood").is_file(),
                 "{} has no package.blood or workspace.blood. Pass a source file or run 'bloodpp new <dir>'.",
                 input.display()
             );
-            project.visit(input, Path::new(""))?;
-        } else {
-            let unit = Unit::read(input)?;
-            let (package, entry) = entry_point(&unit.generated).map_err(|e| {
-                anyhow::anyhow!(e.display(&input.display().to_string(), &unit.source))
-            })?;
-            project.manifest = Some(format!(
-                "Package {{ name: {package:?}, entry: {entry:?} }}\n"
-            ));
-            project.units.insert("main.blood".into(), unit);
-        }
-        Ok(project)
-    }
-
-    fn visit(&mut self, root: &Path, dir: &Path) -> Result<()> {
-        let mut files = fs::read_dir(root.join(dir))?.collect::<std::io::Result<Vec<_>>>()?;
-        files.sort_by_key(|f| f.file_name());
-        for entry in files {
-            let filename = entry.file_name();
-            let Some(name) = filename.to_str() else {
-                continue;
-            };
-            if name.starts_with('.') || matches!(name, "target" | "node_modules" | "__pycache__") {
-                continue;
-            }
-            let relative = dir.join(&filename);
-            let ft = entry.file_type()?;
-            if ft.is_dir() {
-                self.visit(root, &relative)?;
-            } else if ft.is_file() {
-                let path = root.join(&relative);
-                match extension(&relative) {
-                    "bloodpp" | "bpp" | "blood" => {
-                        let dest = relative.with_extension("blood");
-                        ensure!(
-                            !self.units.contains_key(&dest),
-                            "multiple files would generate {}",
-                            dest.display()
-                        );
-                        ensure!(
-                            extension(&relative) == "blood"
-                                || !matches!(
-                                    dest.file_name().and_then(|n| n.to_str()),
-                                    Some("workspace.blood" | "package.blood")
-                                ),
-                            "reserved manifest filename {}",
-                            dest.display()
-                        );
-                        self.units.insert(dest, Unit::read(&path)?);
-                    }
-                    "lock" | "c" | "h" | "cpp" | "hpp" | "s" | "S" | "a" | "m" | "mm" => {
-                        self.assets.push((path, relative));
-                    }
-                    _ => {}
+            for path in overlays.keys() {
+                if let Ok(relative) = path.strip_prefix(input)
+                    && relative
+                        .iter()
+                        .all(|name| name.to_str().is_some_and(|n| !ignored(n)))
+                {
+                    paths.push(path.clone());
                 }
             }
+            paths.sort();
+            paths.dedup();
         }
-        Ok(())
+        for path in paths {
+            let relative = if package {
+                path.strip_prefix(input)?
+            } else {
+                Path::new("main.blood")
+            };
+            if package && !matches!(extension(&path), "bloodpp" | "bpp" | "blood") {
+                project.assets.push((path.clone(), relative.to_owned()));
+                continue;
+            }
+            let dest = relative.with_extension("blood");
+            ensure!(
+                !project.units.contains_key(&dest),
+                "multiple files would generate {}",
+                dest.display()
+            );
+            ensure!(
+                extension(relative) == "blood"
+                    || !matches!(
+                        dest.file_name().and_then(|n| n.to_str()),
+                        Some("workspace.blood" | "package.blood")
+                    ),
+                "reserved manifest filename {}",
+                dest.display()
+            );
+            let source = match overlays.get(&path) {
+                Some(text) => text.clone(),
+                None => fs::read_to_string(&path)
+                    .with_context(|| format!("cannot read {} as UTF-8", path.display()))?,
+            };
+            let unit = if let Some(cache) = &mut cache
+                && matches!(extension(&path), "bpp" | "bloodpp")
+            {
+                cache.translate(&path, source)?
+            } else {
+                Unit::parse(&path, source)?
+            };
+            if !package {
+                let (package, entry) = entry_point(&unit.generated).map_err(|e| {
+                    anyhow::anyhow!(e.display(&input.display().to_string(), &unit.source))
+                })?;
+                project.manifest = Some(format!(
+                    "Package {{ name: {package:?}, entry: {entry:?} }}\n"
+                ));
+            }
+            project.units.insert(dest, unit);
+        }
+        Ok(project)
     }
 
     pub fn ensure_output(&self, path: &Path) -> Result<()> {
@@ -169,34 +234,58 @@ impl Project {
             for unit in self.units.values() {
                 super::distinct(&unit.path, path)?;
             }
+            for (asset, _) in &self.assets {
+                super::distinct(asset, path)?;
+            }
         }
         Ok(())
     }
 
-    pub fn stage(&self, dir: &Path) -> Result<()> {
-        for (relative, unit) in &self.units {
+    /// Synchronize the source mirror without touching unchanged file mtimes.
+    /// The official compiler owns its .blood store, including object files.
+    pub fn stage(&self, dir: &Path) -> Result<(usize, usize)> {
+        let mut expected = BTreeSet::new();
+        let mut parents = BTreeSet::new();
+        for path in self
+            .units
+            .keys()
+            .map(PathBuf::as_path)
+            .chain(self.assets.iter().map(|(_, rel)| rel.as_path()))
+            .chain(self.manifest.iter().map(|_| Path::new("package.blood")))
+        {
+            expected.insert(path);
+            parents.extend(path.ancestors().skip(1));
+        }
+        ensure!(
+            expected.is_disjoint(&parents),
+            "generated path collides with a directory"
+        );
+        let removed = prune(dir, Path::new(""), &expected, &parents)?;
+        let mut written = 0;
+        let mut existing = BTreeSet::new();
+        let mut sync = |relative: &Path, bytes: &[u8]| -> Result<()> {
             let path = dir.join(relative);
+            if fs::read(&path).ok().as_deref() != Some(bytes) {
+                super::atomic_output(&path, bytes)?;
+                written += 1;
+            }
             ensure!(
-                !path.exists(),
+                existing.insert(path.canonicalize()?),
                 "generated path collision: {}",
                 relative.display()
             );
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&path, &unit.generated.text)?;
+            Ok(())
+        };
+        for (relative, unit) in &self.units {
+            sync(relative, unit.generated.text.as_bytes())?;
         }
         for (src, relative) in &self.assets {
-            let path = dir.join(relative);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(src, path)?;
+            sync(relative, &fs::read(src)?)?;
         }
         if let Some(manifest) = &self.manifest {
-            fs::write(dir.join("package.blood"), manifest)?;
+            sync(Path::new("package.blood"), manifest.as_bytes())?;
         }
-        Ok(())
+        Ok((written, removed))
     }
 
     /// Blood 0.0.19 prints locations twice, followed by a source excerpt.
@@ -235,7 +324,35 @@ impl Project {
     }
 }
 
-pub fn create(path: &Path, lib: bool, name: Option<String>) -> Result<()> {
+fn prune(
+    root: &Path,
+    dir: &Path,
+    expected: &BTreeSet<&Path>,
+    parents: &BTreeSet<&Path>,
+) -> Result<usize> {
+    let mut removed = 0;
+    for entry in fs::read_dir(root.join(dir))? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let rel = dir.join(&name);
+        let ft = entry.file_type()?;
+        if ft.is_dir() {
+            if name == ".blood" {
+                continue;
+            }
+            removed += prune(root, &rel, expected, parents)?;
+            if !parents.contains(rel.as_path()) {
+                fs::remove_dir_all(entry.path())?;
+            }
+        } else if !ft.is_file() || !expected.contains(rel.as_path()) {
+            fs::remove_file(entry.path())?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+pub fn create(path: &Path, lib: bool, name: Option<String>, workspace: bool) -> Result<()> {
     let name = name.unwrap_or_else(|| {
         path.file_name()
             .unwrap_or_default()
@@ -243,11 +360,12 @@ pub fn create(path: &Path, lib: bool, name: Option<String>) -> Result<()> {
             .replace('-', "_")
     });
     ensure!(
-        !name.is_empty()
-            && name.starts_with(|c: char| c.is_ascii_lowercase())
-            && name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit()),
+        workspace
+            || (!name.is_empty()
+                && name.starts_with(|c: char| c.is_ascii_lowercase())
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit())),
         "package name should match [a-z][a-z0-9_]*. Use --name to override it"
     );
     ensure!(
@@ -261,6 +379,33 @@ pub fn create(path: &Path, lib: bool, name: Option<String>) -> Result<()> {
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
     let tmp = tempfile::tempdir_in(parent)?;
+    fs::write(
+        tmp.path().join(".gitignore"),
+        ".blood/\n.bloodpp/\ntarget/\n",
+    )?;
+    if workspace {
+        fs::create_dir(tmp.path().join("packages"))?;
+        fs::write(
+            tmp.path().join("workspace.blood"),
+            "Workspace {\n    toolchain: \"0.0.19\"\n    members: [\"packages/*\"]\n}\n",
+        )?;
+        fs::rename(tmp.path(), path)?;
+        println!(
+            "Created workspace in {}. Add packages under packages/.",
+            path.display()
+        );
+        return Ok(());
+    }
+    // Blood only accepts a toolchain pin on a root manifest.
+    let pin = if parent
+        .canonicalize()?
+        .ancestors()
+        .any(|dir| dir.join("workspace.blood").is_file())
+    {
+        ""
+    } else {
+        "    toolchain: \"0.0.19\"\n"
+    };
     let entry = if lib {
         String::new()
     } else {
@@ -268,19 +413,13 @@ pub fn create(path: &Path, lib: bool, name: Option<String>) -> Result<()> {
     };
     fs::write(
         tmp.path().join("package.blood"),
-        format!(
-            "Package {{\n    name: \"{name}\"\n    version: \"0.1.0\"\n    toolchain: \"0.0.19\"\n{entry}}}\n"
-        ),
-    )?;
-    fs::write(
-        tmp.path().join(".gitignore"),
-        ".blood/\n.bloodpp/\ntarget/\n",
+        format!("Package {{\n    name: \"{name}\"\n    version: \"0.1.0\"\n{pin}{entry}}}\n"),
     )?;
     let base = include_str!("../templates/base.bpp").replace("__PACKAGE__", &name);
     let body = if lib {
         base
     } else {
-        base + include_str!("../templates/entry.bpp")
+        base + "\n" + include_str!("../templates/entry.bpp")
     };
     fs::write(
         tmp.path().join(if lib { "lib.bpp" } else { "main.bpp" }),

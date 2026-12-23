@@ -50,14 +50,14 @@ pub fn line_col(source: &str, offset: usize) -> (usize, usize) {
     (row, line.chars().count() + 1)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Segment {
     pub generated: usize,
     pub original: usize,
     pub copied: bool,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Generated {
     pub text: String,
     pub segments: Vec<Segment>,

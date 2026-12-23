@@ -32,7 +32,20 @@ fn main() -> Result<()> {
     for path in &paths {
         let text = fs::read_to_string(path).with_context(|| path.display().to_string())?;
         match bloodpp::compile(&text) {
-            Ok(code) if text == code.text => continue,
+            Ok(code) if text == code.text => {
+                let formatted = match bloodpp::format_source(&text) {
+                    Ok(formatted) => formatted,
+                    Err(e) => {
+                        eprintln!("{}: {}", path.display(), e.message);
+                        failed += 1;
+                        continue;
+                    }
+                };
+                if bloodpp::format_source(&formatted).is_ok_and(|twice| twice == formatted) {
+                    continue;
+                }
+                eprintln!("{}: formatter is not idempotent", path.display());
+            }
             Ok(code) => {
                 let first = text
                     .bytes()

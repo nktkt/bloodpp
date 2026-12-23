@@ -1,4 +1,4 @@
-# Blood++ 0.1 language reference
+# Blood++ 0.2 language reference
 
 Blood++ extends [Blood 0.0.19](https://github.com/anomalyco/blood/tree/v0.0.19). A translation unit is UTF-8 text in a `.bpp` or `.bloodpp` file. Use `.blood` for plain Blood. The underlying rules for ownership, effects, types, pattern matching, packages and visibility apply after translation. Run `blood guide language` and `blood guide ownership` for those rules.
 

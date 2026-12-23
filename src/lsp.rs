@@ -1,13 +1,18 @@
-//! Small stdio language server for editing Blood++ without executing a project.
-//! The client sends complete documents. All positions use UTF-16 code units.
+//! Stdio LSP with UTF-16 incremental edits and background type checking.
+mod check;
+mod workspace;
 
 use anyhow::{Context, Result, ensure};
 use bloodpp::{Symbol, SymbolKind, compile, outline};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     io::{self, BufRead, Write},
     ops::Range,
+    path::PathBuf,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+    time::Duration,
 };
 
 const KEYWORDS: &[(&str, &str)] = &[
@@ -55,6 +60,7 @@ const KEYWORDS: &[(&str, &str)] = &[
 ];
 
 struct Document {
+    version: Value,
     text: String,
     line_starts: Vec<usize>,
     symbols: Vec<Symbol>,
@@ -69,6 +75,7 @@ impl Document {
         let symbols = outline(&text).unwrap_or_default();
         let translation = compile(&text);
         Self {
+            version: Value::Null,
             text,
             line_starts,
             symbols,
@@ -206,74 +213,170 @@ fn write(writer: &mut impl Write, value: Value) -> Result<()> {
     Ok(())
 }
 
-fn serve(mut reader: impl BufRead, mut writer: impl Write) -> Result<u8> {
-    let mut docs: HashMap<String, Document> = HashMap::new();
+type Documents = BTreeMap<String, Arc<Document>>;
+type Output<W> = Arc<Mutex<(u64, W)>>;
+
+#[derive(clap::Args)]
+pub struct Options {
+    /// Use editor features without spawning the Blood compiler
+    #[arg(long)]
+    syntax_only: bool,
+    /// Delay type checking until typing pauses for this many milliseconds
+    #[arg(long, default_value_t = 180)]
+    debounce: u64,
+}
+
+fn publish(writer: &mut impl Write, uri: &str, version: &Value, diagnostics: Value) -> Result<()> {
+    let mut params = json!({"uri":uri,"diagnostics":diagnostics});
+    if version.is_number() {
+        params["version"] = version.clone();
+    }
+    write(
+        writer,
+        json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":params}),
+    )
+}
+
+fn changed(doc: Option<&Document>, changes: &Value) -> Option<String> {
+    let mut text = doc.map(|d| d.text.clone());
+    for change in changes.as_array()? {
+        let replacement = change["text"].as_str()?;
+        if change["range"].is_object() {
+            let d = Document::new(text.take()?);
+            let start = d.offset(&change["range"]["start"])?;
+            let end = d.offset(&change["range"]["end"])?;
+            if start > end {
+                return None;
+            }
+            let mut next = d.text;
+            next.replace_range(start..end, replacement);
+            text = Some(next);
+        } else {
+            text = Some(replacement.to_owned());
+        }
+    }
+    text
+}
+
+fn serve<W: Write + Send>(
+    reader: impl BufRead,
+    writer: W,
+    compiler: Option<PathBuf>,
+    delay: Duration,
+) -> Result<u8> {
+    let output = Arc::new(Mutex::new((0, writer)));
+    thread::scope(|scope| {
+        let (tx, rx) = mpsc::channel();
+        let worker = compiler.map(|compiler| {
+            let writer = output.clone();
+            scope.spawn(move || check::worker(rx, writer, compiler, delay))
+        });
+        let result = protocol(reader, &output, worker.is_some().then_some(&tx));
+        drop(tx);
+        if let Some(handle) = worker {
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("type checker stopped unexpectedly"))??;
+        }
+        result
+    })
+}
+
+fn protocol<W: Write>(
+    mut reader: impl BufRead,
+    writer: &Output<W>,
+    checks: Option<&mpsc::Sender<check::Snapshot>>,
+) -> Result<u8> {
+    let mut docs = Documents::new();
     let mut shutdown = false;
+    let send = |msg| write(&mut writer.lock().unwrap().1, msg);
     while let Some(msg) = read(&mut reader)? {
         let params = &msg["params"];
         let doc = &params["textDocument"];
         let uri = doc["uri"].as_str().unwrap_or_default();
         let id = &msg["id"];
         let method = msg["method"].as_str().unwrap_or_default();
+        let error = |code: i32, message: &str| {
+            send(json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}}))
+        };
         if method == "exit" {
             return Ok(u8::from(!shutdown));
         }
         if shutdown {
             if !id.is_null() {
-                write(
-                    &mut writer,
-                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":"Server shut down"}}),
-                )?;
+                error(-32600, "Server shut down")?;
             }
             continue;
         }
         let result = match method {
             "initialize" => json!({
-                "capabilities": {
-                    "positionEncoding": "utf-16",
-                    "textDocumentSync": {"openClose":true, "change":1},
-                    "documentSymbolProvider": true,
-                    "hoverProvider": true,
+                "capabilities":{
+                    "positionEncoding":"utf-16",
+                    "textDocumentSync":{"openClose":true,"change":2,"save":true},
+                    "documentSymbolProvider":true,
+                    "definitionProvider":true,
+                    "referencesProvider":true,
+                    "renameProvider":{"prepareProvider":true},
+                    "documentFormattingProvider":true,
+                    "hoverProvider":true,
                     "completionProvider":{"triggerCharacters":["."]}
                 },
                 "serverInfo":{"name":"bloodpp","version":env!("CARGO_PKG_VERSION")}
             }),
             "shutdown" => {
                 shutdown = true;
+                writer.lock().unwrap().0 += 1;
                 Value::Null
             }
-            "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose" => {
-                if uri.is_empty() {
+            "textDocument/didOpen"
+            | "textDocument/didChange"
+            | "textDocument/didClose"
+            | "textDocument/didSave"
+            | "workspace/didChangeWatchedFiles" => {
+                if uri.is_empty() && method != "workspace/didChangeWatchedFiles" {
                     continue;
                 }
-                let diagnostics = if method == "textDocument/didClose" {
-                    docs.remove(uri);
-                    json!([])
-                } else {
-                    let text = if method == "textDocument/didOpen" {
-                        doc["text"].as_str()
-                    } else {
-                        params["contentChanges"]
-                            .as_array()
-                            .and_then(|a| a.last())
-                            .and_then(|x| x["text"].as_str())
-                    };
-                    let Some(text) = text else {
-                        continue;
-                    };
-                    let document = Document::new(text.to_owned());
-                    let errors = document.diagnostics();
-                    docs.insert(uri.to_owned(), document);
-                    errors
-                };
-                let mut publish = json!({"uri":uri, "diagnostics":diagnostics});
-                if doc["version"].is_number() {
-                    publish["version"] = doc["version"].clone();
+                let mut immediate = None;
+                match method {
+                    "textDocument/didClose" => {
+                        docs.remove(uri);
+                        immediate = Some(json!([]));
+                    }
+                    "textDocument/didSave" | "workspace/didChangeWatchedFiles" => {}
+                    _ => {
+                        let text = if method == "textDocument/didOpen" {
+                            doc["text"].as_str().map(str::to_owned)
+                        } else {
+                            if let Some(old) = docs.get(uri).and_then(|d| d.version.as_i64())
+                                && doc["version"].as_i64().is_some_and(|next| next <= old)
+                            {
+                                continue;
+                            }
+                            changed(docs.get(uri).map(Arc::as_ref), &params["contentChanges"])
+                        };
+                        let Some(text) = text else {
+                            continue;
+                        };
+                        let mut document = Document::new(text);
+                        document.version = doc["version"].clone();
+                        if checks.is_none() || document.translation.is_err() {
+                            immediate = Some(document.diagnostics());
+                        }
+                        docs.insert(uri.to_owned(), Arc::new(document));
+                    }
                 }
-                write(
-                    &mut writer,
-                    json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":publish}),
-                )?;
+                let epoch = {
+                    let mut out = writer.lock().unwrap();
+                    out.0 += 1;
+                    if let Some(errors) = immediate {
+                        publish(&mut out.1, uri, &doc["version"], errors)?;
+                    }
+                    out.0
+                };
+                if let Some(tx) = checks {
+                    tx.send((epoch, docs.clone()))
+                        .context("type checker disconnected")?;
+                }
                 continue;
             }
             "textDocument/documentSymbol" => docs.get(uri).map_or(json!([]), |d| {
@@ -283,33 +386,58 @@ fn serve(mut reader: impl BufRead, mut writer: impl Write) -> Result<u8> {
                 .get(uri)
                 .and_then(|d| d.hover(&params["position"]))
                 .unwrap_or(Value::Null),
-            "textDocument/completion" => docs.get(uri).map_or(json!([]), Document::completions),
+            "textDocument/completion" => docs.get(uri).map_or(json!([]), |d| d.completions()),
+            "textDocument/definition"
+            | "textDocument/references"
+            | "textDocument/prepareRename"
+            | "textDocument/rename" => match workspace::navigate(method, uri, params, &docs) {
+                Ok(value) => value,
+                Err(message) => {
+                    error(-32602, &message)?;
+                    continue;
+                }
+            },
+            "textDocument/formatting" => {
+                if let Some(d) = docs.get(uri) {
+                    match bloodpp::format_source(&d.text) {
+                        Ok(text) if text != d.text => {
+                            json!([{"range":d.range(0..d.text.len()),"newText":text}])
+                        }
+                        Ok(_) => json!([]),
+                        Err(e) => {
+                            error(-32602, &e.message)?;
+                            continue;
+                        }
+                    }
+                } else {
+                    json!([])
+                }
+            }
             "bloodpp/emit" => docs
                 .get(uri)
                 .and_then(|d| d.translation.as_ref().ok())
                 .map_or(Value::Null, |g| Value::String(g.text.clone())),
             _ => {
                 if !id.is_null() {
-                    write(
-                        &mut writer,
-                        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}}),
-                    )?;
+                    error(-32601, "Method not found")?;
                 }
                 continue;
             }
         };
         if !id.is_null() {
-            write(
-                &mut writer,
-                json!({"jsonrpc":"2.0","id":id,"result":result}),
-            )?;
+            send(json!({"jsonrpc":"2.0","id":id,"result":result}))?;
         }
     }
     Ok(0)
 }
 
-pub fn run() -> Result<u8> {
-    serve(io::stdin().lock(), io::stdout().lock())
+pub fn run(compiler: PathBuf, opts: Options) -> Result<u8> {
+    serve(
+        io::stdin().lock(),
+        io::stdout(),
+        (!opts.syntax_only).then_some(compiler),
+        Duration::from_millis(opts.debounce),
+    )
 }
 
 #[cfg(test)]
@@ -345,7 +473,10 @@ mod tests {
             write(&mut input, data).unwrap();
         }
         let mut output = Vec::new();
-        assert_eq!(serve(Cursor::new(input), &mut output).unwrap(), 0);
+        assert_eq!(
+            serve(Cursor::new(input), &mut output, None, Duration::ZERO).unwrap(),
+            0
+        );
         let mut response = Cursor::new(output);
         let mut r = Vec::new();
         while let Some(msg) = read(&mut response).unwrap() {

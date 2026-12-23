@@ -42,7 +42,8 @@ fn failure(dir: &Path, args: &[&str]) -> String {
 #[test]
 fn cli_and_subcommands_have_consistent_help() {
     for cmd in [
-        "run", "build", "test", "emit", "check", "lint", "new", "doctor", "lsp",
+        "run", "build", "test", "emit", "check", "lint", "new", "doctor", "lsp", "clean", "fmt",
+        "watch", "pkg", "repl",
     ] {
         assert!(success(Path::new("."), &[cmd, "--help"]).contains("Usage:"));
     }

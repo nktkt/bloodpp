@@ -26,9 +26,9 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
 
 ## Get started
 
-Download [Blood++ v0.1.0](https://github.com/nktkt/bloodpp/releases/tag/v0.1.0) for macOS arm64, Linux x86-64 or Linux arm64. Extract the archive, enter its directory and run `./bloodpp --version`. To call it from anywhere, put the executable on your `PATH`. Each archive includes the examples below.
+Download [Blood++ v0.2.0](https://github.com/nktkt/bloodpp/releases/tag/v0.2.0) for macOS arm64, Linux x86-64 or Linux arm64. Extract the archive, enter its directory and run `./bloodpp --version`. To call it from anywhere, put the executable on your `PATH`. Each archive includes the examples below.
 
-For checking, testing and native builds, install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) with its standard library. Follow [Blood's platform instructions](https://github.com/anomalyco/blood/tree/v0.0.19#get-started) for native builds. `emit` and `lsp` work without a Blood installation.
+For checking, testing and native builds, install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) with its standard library. Follow [Blood's platform instructions](https://github.com/anomalyco/blood/tree/v0.0.19#get-started) for native builds. `emit`, `fmt` and `lsp --syntax-only` work without a Blood installation.
 
 ### Build from source
 
@@ -67,11 +67,24 @@ To use a specific compiler, set `BLOODPP_BLOOD` or pass `--blood /path/to/blood`
 | `bloodpp test examples/ledger` | A mixed Blood++ and Blood package with a property test |
 | [Geometry](docs/cli.md#native-libraries-and-webassembly) | A library called from C and JavaScript |
 
-A file argument builds a standalone unit. Pass the **package directory** to include sibling files and its manifest. Existing `.blood` files pass through unchanged. The driver translates into a temporary directory and maps compiler errors back to the original source.
+A file argument builds a standalone unit. Pass the **package directory** to include sibling files and its manifest. Existing `.blood` files pass through unchanged. The driver keeps generated files in `.bloodpp/` and maps compiler errors back to the original source.
+
+## Develop with 0.2
+
+| Task | Command |
+| --- | --- |
+| Count translations and cache hits | `bloodpp check examples/ledger --cache-stats` |
+| Check formatting without writing | `bloodpp fmt --check examples` |
+| Rebuild and test after edits | `bloodpp watch examples/ledger` |
+| Evaluate an expression | `bloodpp repl -e 'x := 6u64' -e 'x * 7'` |
+| Inspect dependency commands | `bloodpp pkg --help` |
+| Start the language server | `bloodpp lsp` |
+
+Run `bloodpp repl` for an interactive session. Try `:load examples/hello.bpp`, then `Counter.new(21).read() |> twice`. For a project created with 0.1, add `.bloodpp/` to your ignore file if it is missing. The [CLI guide](docs/cli.md) covers cache management, dependency locking and offline use.
 
 ## Editor support
 
-The [VS Code extension](editors/vscode/) includes syntax highlighting, snippets and a side-by-side Blood preview. Other editors can launch `bloodpp lsp` over stdio. See [editor setup](docs/cli.md#editors) for the server's capabilities.
+The [VS Code extension](editors/vscode/) provides live type and ownership checks, go to definition, find references, variable rename and formatting. It also includes syntax highlighting, snippets and a side-by-side Blood preview. Other editors can launch `bloodpp lsp` over stdio. See [editor setup](docs/cli.md#editors) for the server's capabilities.
 
 ## Development
 
@@ -83,11 +96,11 @@ cargo test --locked
 cargo test --locked -- --include-ignored
 ```
 
-The Rust library exposes `bloodpp::compile`, source maps and diagnostics. See [the compiler guide](docs/compiler.md) for the lowering passes and test strategy.
+The Rust library exposes `bloodpp::compile`, `bloodpp::format_source`, `bloodpp::navigation::Navigation`, source maps and diagnostics. See [the compiler guide](docs/compiler.md) for the lowering passes and test strategy.
 
 ## Status
 
-Independent project. Version 0.1 targets **Blood 0.0.19**, an early pre-alpha toolchain. The language extensions are specified in the [reference](docs/language.md). Classes have Blood value semantics. The backend determines supported platforms and carries the [upstream limitations](https://github.com/anomalyco/blood/tree/v0.0.19).
+Independent project. Version 0.2 targets **Blood 0.0.19**, an early pre-alpha toolchain. The language extensions are specified in the [reference](docs/language.md). Classes have Blood value semantics. The backend determines supported platforms and carries the [upstream limitations](https://github.com/anomalyco/blood/tree/v0.0.19).
 
 ## License
 

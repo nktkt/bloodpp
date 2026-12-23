@@ -60,6 +60,9 @@ jobs:
         run: |
           cargo build --release --locked
           target/release/bloodpp doctor
+          target/release/bloodpp fmt --check examples templates
+          target/release/bloodpp check examples/ledger
+          target/release/bloodpp check examples/ledger --cache-stats 2>&1 | grep 'compiled=0 reused=2 written=0'
           target/release/bloodpp run examples/hello.bpp
       - name: Fetch the reference corpus
         if: matrix.platform == 'linux-x86_64'
@@ -69,7 +72,7 @@ jobs:
           ref: 2d107f137191b2c89b36998034017627a48fbf34 # v0.0.19
           path: .upstream/blood
           persist-credentials: false
-      - name: Check round-trip compatibility
+      - name: Check byte-for-byte compatibility and formatter idempotence
         if: matrix.platform == 'linux-x86_64'
         run: cargo run --release --locked --example compatibility -- .upstream/blood
       - name: C ABI integration
@@ -97,6 +100,7 @@ jobs:
           tar -xzf target/bloodpp-*.tar.gz -C "$RUNNER_TEMP/smoke"
           cd "$RUNNER_TEMP"/smoke/bloodpp-*
           ./bloodpp doctor
+          test "$(./bloodpp repl -e 'n := 6u64' -e 'n * 7')" = "42"
           test "$(./bloodpp run examples/pipeline.bpp -- 12)" = "720 seconds"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

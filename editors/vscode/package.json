@@ -1,8 +1,8 @@
 {
   "name": "bloodpp",
   "displayName": "Blood++",
-  "version": "0.1.0",
-  "description": "Blood++ syntax, diagnostics, symbols, completion and generated Blood preview.",
+  "version": "0.2.0",
+  "description": "Blood++ with live type and ownership checks, go to definition, variable rename, formatting and generated Blood preview.",
   "publisher": "nktkt",
   "license": "MIT",
   "repository": {
@@ -76,6 +76,24 @@
           "type": "string",
           "default": "bloodpp",
           "description": "Path to the bloodpp executable. Reload the window after changing this value."
+        },
+        "bloodpp.bloodPath": {
+          "scope": "machine",
+          "type": "string",
+          "default": "",
+          "description": "Path to the official Blood compiler for type checks. Leave empty to auto-detect. Reload the window after changing this setting."
+        },
+        "bloodpp.typeCheck": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check open files with the official Blood compiler in an isolated project. Reload the window after changing this setting."
+        },
+        "bloodpp.debounceMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "default": 180,
+          "description": "Wait this many milliseconds after an edit before checking types. Reload the window after changing this setting."
         }
       }
     }

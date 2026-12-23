@@ -40,14 +40,14 @@ pub(crate) fn function_end(t: Tokens<'_>, start: usize) -> Result<Option<usize>>
     Ok(function(t, start)?.map(|f| f.end))
 }
 
-struct Function {
-    args: usize,
-    body: usize,
-    end: usize,
-    arrow: bool,
+pub(crate) struct Function {
+    pub(crate) args: usize,
+    pub(crate) body: usize,
+    pub(crate) end: usize,
+    pub(crate) arrow: bool,
 }
 
-fn function(t: Tokens<'_>, start: usize) -> Result<Option<Function>> {
+pub(crate) fn function(t: Tokens<'_>, start: usize) -> Result<Option<Function>> {
     let mut i = start + 2;
     while t.at(i) == "." && t.word(i + 1) {
         i += 2;

@@ -3,10 +3,15 @@
 
 mod declarations;
 mod expressions;
+mod format;
+mod fragment;
 mod lex;
+pub mod navigation;
 mod outline;
 mod source;
 
+pub use format::format_source;
+pub use fragment::{Fragment, default_numbers, fragment};
 pub use outline::{Symbol, SymbolKind, outline};
 
 use lex::{Token, scan};
