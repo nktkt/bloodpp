@@ -1,0 +1,4 @@
+**/*.ts
+**/*.map
+**/test/**
+package-lock.json

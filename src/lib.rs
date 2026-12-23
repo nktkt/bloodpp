@@ -4,7 +4,10 @@
 mod declarations;
 mod expressions;
 mod lex;
+mod outline;
 mod source;
+
+pub use outline::{Symbol, SymbolKind, outline};
 
 use lex::{Token, scan};
 pub use source::{Diagnostic, Generated, Segment, line_col};
@@ -12,6 +15,12 @@ pub use source::{Diagnostic, Generated, Segment, line_col};
 type Result<T> = std::result::Result<T, Diagnostic>;
 
 /// Translate a UTF-8 Blood++ compilation unit to ordinary Blood.
+///
+/// ```
+/// let unit = bloodpp::compile("fn square(n: i64) -> i64 => n * n").unwrap();
+/// assert_eq!(unit.text, "fn square(n: i64) -> i64 { n * n }");
+/// assert_eq!(unit.original_offset(unit.text.find("n * n").unwrap()), 28);
+/// ```
 pub fn compile(text: &str) -> Result<Generated> {
     let mut src = Generated::identity(text.to_owned());
     let tokens = scan(&mut src)?;

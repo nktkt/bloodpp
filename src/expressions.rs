@@ -18,18 +18,20 @@ fn statements(t: Tokens<'_>, range: Range<usize>, out: &mut Generated) -> Result
         let at = token.start;
         let prev = if i > 0 { t.at(i - 1) } else { "" };
         let next = t.at(i + 1);
+        // The extension words are contextual. In particular the standard
+        // library uses guard as an argument, a field and an indexable buffer.
+        let operand = !t.newline(i + 1)
+            && ((t.word(i + 1) && next != "is")
+                || next == "!"
+                || t.group(i + 1, b'(')
+                || next.starts_with(|ch: char| ch.is_ascii_digit() || matches!(ch, '"' | '\'')));
         // A call to a normal Blood function named guard or repeat remains a call.
         let call =
             t.group(i + 1, b'(') && !matches!(t.at(i + 2), "else" | "as") && !t.group(i + 2, b'{');
         let is_start = i == 0 || t.newline(i) || matches!(prev, ";" | "=>") || t.group(i - 1, b'{');
         out.copy(t.src, pos..at);
         match t.at(i) {
-            "guard"
-                if is_start
-                    && !call
-                    && !matches!(next, "=" | "." | ":" | ":=")
-                    && !t.group(i + 1, b'{') =>
-            {
+            "guard" if is_start && !call && operand => {
                 let Some(else_at) = (i + 1..t.len())
                     .take_while(|&j| t.at(j) != ";")
                     .find(|&j| t.at(j) == "else" && t.group(j + 1, b'{'))
@@ -59,7 +61,7 @@ fn statements(t: Tokens<'_>, range: Range<usize>, out: &mut Generated) -> Result
                 i = else_at + 1;
                 continue;
             }
-            "repeat" if is_start && !call && !matches!(next, "=" | "." | ":" | ":=") => {
+            "repeat" if is_start && !call && (operand || t.group(i + 1, b'{')) => {
                 let Some(body) = (i + 1..t.len())
                     .take_while(|&j| t.at(j) != ";")
                     .find(|&j| t.group(j, b'{'))
@@ -93,7 +95,8 @@ fn statements(t: Tokens<'_>, range: Range<usize>, out: &mut Generated) -> Result
             }
             "new"
                 if t.word(i + 1)
-                    && !matches!(prev, "." | "::" | "fn" | "let")
+                    && !matches!(next, "is" | "in" | "else")
+                    && !matches!(prev, "." | "::" | "fn" | "let" | "for")
                     && !t.newline(i + 1) =>
             {
                 let mut end = i + 2;
@@ -116,7 +119,7 @@ fn statements(t: Tokens<'_>, range: Range<usize>, out: &mut Generated) -> Result
                 i = end;
                 continue;
             }
-            "::" => out.insert(t.src, at, "."),
+            "::" if t.word(i + 1) => out.insert(t.src, at, "."),
             "++" | "--" if i > 0 && (next.is_empty() || next == ";" || t.newline(i + 1)) => {
                 out.insert(t.src, at, if t.at(i) == "++" { " += 1" } else { " -= 1" });
             }

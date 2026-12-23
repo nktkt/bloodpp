@@ -1,0 +1,41 @@
+{
+  "Value class": {
+    "prefix": "bclass",
+    "body": [
+      "pub class $1(${2:value}: ${3:u64}) {",
+      "\tpub fn ${4:read}() -> $3 => this.$2",
+      "}"
+    ],
+    "description": "A value class with a read method"
+  },
+  "Main with stdout": {
+    "prefix": "bmain",
+    "body": [
+      "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {",
+      "\tstd.sys.Stdio.write_out(\"${1:Hello, Blood++!}\\n\")?",
+      "}"
+    ]
+  },
+  "Guard": {
+    "prefix": "bguard",
+    "body": [
+      "guard ${1:condition} else { ${2:return} }"
+    ]
+  },
+  "Counted loop": {
+    "prefix": "brepeat",
+    "body": [
+      "repeat ${1:count} as ${2:i} {",
+      "\t$0",
+      "}"
+    ]
+  },
+  "Test": {
+    "prefix": "btest",
+    "body": [
+      "test \"${1:description}\" {",
+      "\tassert $0",
+      "}"
+    ]
+  }
+}

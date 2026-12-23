@@ -231,6 +231,9 @@ impl Lexer<'_> {
             if self.byte() == Some(b'\\') {
                 self.pos += 1;
                 self.advance();
+            } else if self.rest().starts_with("$$") {
+                // Blood escapes a dollar sign by doubling it, including before '{'.
+                self.pos += 2;
             } else if !bytes && delim != "'" && self.rest().starts_with("${") {
                 let open = self.pos + 1;
                 self.pos += 2;

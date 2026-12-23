@@ -42,7 +42,7 @@ fn failure(dir: &Path, args: &[&str]) -> String {
 #[test]
 fn cli_and_subcommands_have_consistent_help() {
     for cmd in [
-        "run", "build", "test", "emit", "check", "lint", "new", "doctor",
+        "run", "build", "test", "emit", "check", "lint", "new", "doctor", "lsp",
     ] {
         assert!(success(Path::new("."), &[cmd, "--help"]).contains("Usage:"));
     }
@@ -248,4 +248,93 @@ fn all_examples_typecheck_and_pass_their_tests() {
         success(root, &["run", "examples/ledger"]),
         "Balance: USD 1.53\n"
     );
+}
+
+#[test]
+fn a_build_target_cannot_be_an_input_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    success(dir, &["new", "app"]);
+    let before = fs::read(dir.join("app/main.bpp")).unwrap();
+    let error = failure(dir, &["build", "app", "-o", "app/main.bpp"]);
+    assert!(error.contains("must differ"), "{error}");
+    assert_eq!(fs::read(dir.join("app/main.bpp")).unwrap(), before);
+}
+
+#[test]
+#[ignore = "requires Blood 0.0.19 and native tools"]
+fn workspace_members_and_local_dependencies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for folder in ["lib", "app"] {
+        fs::create_dir(dir.join(folder)).unwrap();
+    }
+    for (name, contents) in [
+        (
+            "workspace.blood",
+            r#"Workspace { members: ["lib", "app"] }"#,
+        ),
+        ("lib/package.blood", r#"Package { name: "calc" }"#),
+        (
+            "lib/math.bpp",
+            "namespace calc\n@derive(Copy)\npub class Number(value: i64) {\n    pub fn double() -> i64 => this.value * 2\n}\n",
+        ),
+        (
+            "app/package.blood",
+            r#"Package {
+    name: "entry"
+    deps: [Dep { name: "calc", source: .Path { path: "../lib" } }]
+    entry: "entry.main"
+}"#,
+        ),
+        (
+            "app/main.bpp",
+            r#"namespace entry
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    n := new calc.Number(21)
+    std.sys.Stdio.write_out("${n.double()}\n")?
+}
+test "sibling package" {
+    n := new calc.Number(5)
+    assert n.double() == 10
+}"#,
+        ),
+    ] {
+        fs::write(dir.join(name), contents).unwrap();
+    }
+    success(dir, &["check"]);
+    assert_eq!(success(dir, &["run", "--entry", "entry.main"]), "42\n");
+    success(dir, &["test"]);
+    assert!(!dir.join("lib/math.blood").exists());
+}
+
+#[test]
+#[ignore = "requires Blood 0.0.19 and native tools"]
+fn guards_postfix_and_nonfirst_pipeline_slots() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("proof.bpp"),
+        r#"namespace proof
+
+fn some_or_zero(input: Option<i64>) -> i64 {
+    guard let .Some(value) = input else { return 0 }
+    value
+}
+fn plus_one(n: i64) -> i64 => n + 1
+fn increment(mut n: i64) { n++ }
+fn subtract(a: i64, b: i64) -> i64 => a - b
+
+test "pipeline with a mutable argument" {
+    val := 3i64
+    val |> increment(mut _)
+    val--
+    assert (val |> plus_one) == 4
+    assert (val |> subtract(10, _)) == 7
+    assert some_or_zero(.Some(3)) == 3
+    assert some_or_zero(.None) == 0
+}"#,
+    )
+    .unwrap();
+    success(dir, &["test", "proof.bpp"]);
 }

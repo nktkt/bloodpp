@@ -6,7 +6,13 @@ Blood++ は [Blood](https://blood-lang.org/) に値型クラス、拡張メソ�
 
 ## インストール
 
-[Rust](https://rustup.rs/) 1.89 以降と、標準ライブラリを含む [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) を用意してください。macOS では Apple Silicon と Xcode Command Line Tools、Linux では対応 CPU と Clang 16 以降が必要です。[Blood の導入手順](https://github.com/anomalyco/blood/tree/v0.0.19#get-started)も参照してください。
+[Blood++ v0.1.0](https://github.com/nktkt/bloodpp/releases/tag/v0.1.0) から macOS ARM64、Linux x86-64、Linux ARM64 のいずれかを選びます。展開先で `./bloodpp --version` を実行してください。ほかのディレクトリでも使う場合は、実行ファイルを `PATH` の通った場所に置きます。
+
+型検査、テスト、ビルドには、標準ライブラリを含む [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) を用意してください。macOS では Apple Silicon と Xcode Command Line Tools、Linux では対応 CPU と Clang 16 以降が必要です。[Blood の導入手順](https://github.com/anomalyco/blood/tree/v0.0.19#get-started)も参照してください。
+
+### ソースからビルドする場合
+
+[Rust](https://rustup.rs/) 1.89 以降をインストールし、次のコマンドを実行します。
 
 ```sh
 git clone https://github.com/nktkt/bloodpp.git
@@ -88,6 +94,10 @@ bloodpp test examples/ledger
 単一ファイルを渡した場合は独立したプログラムとして扱います。複数ファイルや依存関係を含む場合は、`package.blood` または `workspace.blood` があるディレクトリを指定します。通常の `.blood` はそのまま利用できます。ビルドは一時ディレクトリで行い、エラー位置を元のファイルに対応付けます。
 
 Blood++ は独立したプロジェクトです。v0.1 の対象は開発初期の Blood 0.0.19 です。クラスは値型で、継承や仮想関数はありません。変更後は `cargo test --locked -- --include-ignored` で実際の Blood を含むテストを実行できます。
+
+## エディタ連携
+
+[VS Code 拡張](editors/vscode/)では構文の色分け、補完、クラスとメソッドの一覧、構文エラーの表示が使えます。コマンドパレットの **Blood++: Show Generated Blood** で変換結果を横に表示できます。ほかの LSP 対応エディタでは `bloodpp lsp` を標準入出力で起動します。型・所有権・エフェクトの検査には `bloodpp check` を使ってください。
 
 ## ライセンス
 

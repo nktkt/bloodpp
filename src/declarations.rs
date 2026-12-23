@@ -36,6 +36,10 @@ pub(super) fn lower(src: &Generated, items: &[Token]) -> Result<Generated> {
     Ok(out)
 }
 
+pub(crate) fn function_end(t: Tokens<'_>, start: usize) -> Result<Option<usize>> {
+    Ok(function(t, start)?.map(|f| f.end))
+}
+
 struct Function {
     args: usize,
     body: usize,

@@ -37,3 +37,16 @@ cargo test --locked -- --include-ignored --test-threads=2
 The fast tests exercise grammar boundaries, interpolation, source positions, erroneous inputs, CLI behavior and input preservation. Tests marked `ignored` require the Blood toolchain. They compile and run native programs, check all examples, propagate command arguments and exit status, and verify backend errors for incorrect types and reuse after a move.
 
 When adding syntax, include a successful translation, a negative test and a real Blood example where applicable. Keep `.blood` input byte-for-byte unchanged.
+
+## Blood compatibility
+
+The compatibility harness feeds every `.blood` file in a reference tree through the Blood++ front end and compares the result byte for byte. It reads source files without running any of the reference programs. CI checks the pinned upstream v0.0.19 corpus on Linux x86-64. To repeat the check locally, run the following commands from the Blood++ checkout.
+
+```sh
+git clone --depth 1 --branch v0.0.19 https://github.com/anomalyco/blood.git target/reference
+cargo run --locked --release --example compatibility -- target/reference
+```
+
+## Packaging
+
+After `cargo build --release --locked`, run `python3 tools/package.py` from a clean Git checkout on a supported host. The compressed archive under `target/` contains the executable, docs, samples and license notices. Install Blood separately.

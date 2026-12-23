@@ -1,5 +1,6 @@
 //! Native command-line driver. All compiler invocations use argv directly.
 
+mod lsp;
 mod project;
 
 use anyhow::{Context, Result, ensure};
@@ -98,6 +99,8 @@ enum Action {
         #[arg(last = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
+    /// Start the Blood++ language server over standard input/output
+    Lsp,
     /// Print compiler versions and check the Blood installation
     Doctor,
 }
@@ -338,6 +341,7 @@ fn execute(cli: Cli) -> Result<u8> {
             output,
             map,
         } => emit(&source, output.as_deref(), map.as_deref())?,
+        Action::Lsp => return lsp::run(),
         Action::Doctor => {
             println!(
                 "bloodpp {}\nBlood executable: {}",

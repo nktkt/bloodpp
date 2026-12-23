@@ -26,7 +26,13 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
 
 ## Get started
 
-Install [Rust](https://rustup.rs/) 1.89 or later and [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) with its standard library. Follow [Blood's platform instructions](https://github.com/anomalyco/blood/tree/v0.0.19#get-started) for native builds. The front end builds with Cargo, and `emit` works without a Blood installation.
+Download [Blood++ v0.1.0](https://github.com/nktkt/bloodpp/releases/tag/v0.1.0) for macOS arm64, Linux x86-64 or Linux arm64. Extract the archive, enter its directory and run `./bloodpp --version`. To call it from anywhere, put the executable on your `PATH`. Each archive includes the examples below.
+
+For checking, testing and native builds, install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) with its standard library. Follow [Blood's platform instructions](https://github.com/anomalyco/blood/tree/v0.0.19#get-started) for native builds. `emit` and `lsp` work without a Blood installation.
+
+### Build from source
+
+Install [Rust](https://rustup.rs/) 1.89 or later, then run the following commands.
 
 ```sh
 git clone https://github.com/nktkt/bloodpp.git
@@ -62,6 +68,10 @@ To use a specific compiler, set `BLOODPP_BLOOD` or pass `--blood /path/to/blood`
 | [Geometry](docs/cli.md#native-libraries-and-webassembly) | A library called from C and JavaScript |
 
 A file argument builds a standalone unit. Pass the **package directory** to include sibling files and its manifest. Existing `.blood` files pass through unchanged. The driver translates into a temporary directory and maps compiler errors back to the original source.
+
+## Editor support
+
+The [VS Code extension](editors/vscode/) includes syntax highlighting, snippets and a side-by-side Blood preview. Other editors can launch `bloodpp lsp` over stdio. See [editor setup](docs/cli.md#editors) for the server's capabilities.
 
 ## Development
 

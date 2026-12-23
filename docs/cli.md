@@ -69,3 +69,21 @@ node examples/geometry/check.mjs target/geometry.wasm
 The script checks two results, including a product greater than 32 bits. JavaScript receives Blood `u64` values as `BigInt`. Run `blood guide ffi` for host requirements and other targets.
 
 For Ubuntu 24.04 install `clang-19` and `lld-19`. If the default Clang is older, set `BLOOD_CC=/usr/bin/clang-19` and `BLOOD_WASM_LD=/usr/bin/wasm-ld-19`. Blood 0.0.19 emits [LLVM IR with the `nuw` flag](https://releases.llvm.org/19.1.0/docs/LangRef.html#getelementptr-instruction) on this target.
+
+## Editors
+
+Use the [VS Code extension](../editors/vscode/) or configure an LSP client to launch `bloodpp lsp` for `*.bpp` and `*.bloodpp`. It uses [LSP](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) over stdio, full document updates and UTF-16 positions.
+
+The server provides front-end diagnostics, document symbols, keyword hover and completion from declarations in the current file. The custom `bloodpp/emit` request accepts `{"textDocument":{"uri":"file:///example.bpp"}}` for an open document and returns translated text or `null` on a syntax error. It never executes a project. Run `bloodpp check` for semantic diagnostics.
+
+For Neovim 0.11 or later, add this to your Lua configuration.
+
+```lua
+vim.filetype.add({ extension = { bpp = "bloodpp", bloodpp = "bloodpp" } })
+vim.lsp.config("bloodpp", {
+  cmd = { "bloodpp", "lsp" },
+  filetypes = { "bloodpp" },
+  root_markers = { "workspace.blood", "package.blood", ".git" },
+})
+vim.lsp.enable("bloodpp")
+```

@@ -1,0 +1,86 @@
+{
+  "name": "bloodpp",
+  "displayName": "Blood++",
+  "version": "0.1.0",
+  "description": "Blood++ syntax, diagnostics, symbols, completion and generated Blood preview.",
+  "publisher": "nktkt",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nktkt/bloodpp.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:bloodpp"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "bloodpp",
+        "extensions": [
+          ".bloodpp",
+          ".bpp"
+        ],
+        "aliases": [
+          "Blood++",
+          "bloodpp"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "bloodpp",
+        "scopeName": "source.bloodpp",
+        "path": "./bloodpp.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "bloodpp",
+        "path": "./snippets.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "bloodpp.showTranslation",
+        "title": "Show Generated Blood",
+        "category": "Blood++"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "bloodpp.showTranslation",
+          "when": "editorLangId == bloodpp"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Blood++",
+      "properties": {
+        "bloodpp.executablePath": {
+          "scope": "machine",
+          "type": "string",
+          "default": "bloodpp",
+          "description": "Path to the bloodpp executable. Reload the window after changing this value."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  }
+}

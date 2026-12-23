@@ -1,0 +1,61 @@
+{
+  "name": "Blood++",
+  "scopeName": "source.bloodpp",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "name": "storage.modifier.bloodpp", "match": "\\b(pub|priv|static|move|mut|view|linear|extern)\\b" },
+    {
+      "match": "\\b(class|extend|struct|enum|service|layer|trait|type|namespace)\\s+([a-zA-Z_]\\w*(?:\\.\\w+)*)",
+      "captures": {
+        "1": { "name": "storage.type.bloodpp" },
+        "2": { "name": "entity.name.type.bloodpp" }
+      }
+    },
+    {
+      "match": "\\b(fn)\\s+([a-zA-Z_]\\w*(?:\\.\\w+)*)",
+      "captures": {
+        "1": { "name": "storage.type.function.bloodpp" },
+        "2": { "name": "entity.name.function.bloodpp" }
+      }
+    },
+    { "name": "storage.type.annotation.bloodpp", "match": "@[a-zA-Z_]\\w*(?:\\.\\w+)*" },
+    { "name": "variable.language.bloodpp", "match": "\\b(this|Self|self)\\b" },
+    { "name": "constant.language.bloodpp", "match": "\\b(true|false)\\b" },
+    { "name": "keyword.control.bloodpp", "match": "\\b(let|const|impl|for|in|if|is|else|match|return|repeat|as|guard|while|loop|break|continue|fail|needs|fails|provide|try|catch|test|assert|requires|ensures|where|scope|fork|race|race_ok|all|defer|errdefer|new)\\b" },
+    { "name": "support.type.bloodpp", "match": "\\b([ui](8|16|32|64)|f(32|64)|bool|str|Option|Result|Vec|Box|Map|Set)\\b" },
+    { "name": "constant.numeric.bloodpp", "match": "\\b(0x[\\da-fA-F_]+|0b[01_]+|[\\d_]+(?:\\.[\\d_]+)?(?:[eE][+-]?[\\d_]+)?)(?:[uif](?:8|16|32|64))?\\b" },
+    { "name": "keyword.operator.bloodpp", "match": "\\|>|=>|->|:=|::|\\+\\+|--|\\?\\?|[+*/%=&|<>?!^-]" },
+    { "name": "entity.name.function.bloodpp", "match": "\\b[a-zA-Z_]\\w*(?=\\s*\\()" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.documentation.bloodpp", "match": "///.*$" },
+        { "name": "comment.line.double-slash.bloodpp", "match": "//.*$" },
+        { "include": "#block" }
+      ]
+    },
+    "block": {
+      "name": "comment.block.bloodpp",
+      "begin": "/\\*", "end": "\\*/",
+      "patterns": [{ "include": "#block" }]
+    },
+    "strings": {
+      "patterns": [
+        { "name": "string.quoted.other.raw.bloodpp", "begin": "\\b(?:br|r)(#*)\"", "end": "\"\\1" },
+        { "name": "string.quoted.triple.bloodpp", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#insideString" }] },
+        { "name": "string.quoted.double.bloodpp", "begin": "(?:b|c)?\"", "end": "\"", "patterns": [{ "include": "#insideString" }] },
+        { "name": "string.quoted.single.bloodpp", "begin": "'", "end": "'", "patterns": [{ "name": "constant.character.escape.bloodpp", "match": "\\\\." }] }
+      ]
+    },
+    "insideString": {
+      "patterns": [
+        { "name": "constant.character.escape.bloodpp", "match": "\\\\." },
+        { "name": "constant.character.escape.bloodpp", "match": "\\$\\$" },
+        { "name": "variable.other.bloodpp", "match": "\\$[a-zA-Z_]\\w*" },
+        { "name": "meta.interpolation.bloodpp", "begin": "\\$\\{", "end": "\\}", "patterns": [{ "include": "$self" }] }
+      ]
+    }
+  }
+}
