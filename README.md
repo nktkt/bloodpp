@@ -78,3 +78,7 @@ The Rust library exposes `bloodpp::compile`, source maps and diagnostics. See [t
 ## Status
 
 Independent project. Version 0.1 targets **Blood 0.0.19**, an early pre-alpha toolchain. The language extensions are specified in the [reference](docs/language.md). Classes have Blood value semantics. The backend determines supported platforms and carries the [upstream limitations](https://github.com/anomalyco/blood/tree/v0.0.19).
+
+## License
+
+[MIT](LICENSE) © 2026 nktkt.

@@ -88,3 +88,7 @@ bloodpp test examples/ledger
 単一ファイルを渡した場合は独立したプログラムとして扱います。複数ファイルや依存関係を含む場合は、`package.blood` または `workspace.blood` があるディレクトリを指定します。通常の `.blood` はそのまま利用できます。ビルドは一時ディレクトリで行い、エラー位置を元のファイルに対応付けます。
 
 Blood++ は独立したプロジェクトです。v0.1 の対象は開発初期の Blood 0.0.19 です。クラスは値型で、継承や仮想関数はありません。変更後は `cargo test --locked -- --include-ignored` で実際の Blood を含むテストを実行できます。
+
+## ライセンス
+
+[MIT](LICENSE) © 2026 nktkt
